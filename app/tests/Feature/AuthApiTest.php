@@ -55,6 +55,41 @@ class AuthApiTest extends TestCase
         ]);
     }
 
+    public function test_new_farm_owner_can_register_login_by_email_receive_otp_and_sign_in(): void
+    {
+        Notification::fake();
+
+        $registration = $this->postJson('/api/v1/auth/register', [
+            'name' => 'New Farm Owner',
+            'email' => 'new-farm-owner@example.com',
+            'phone' => '+254712345679',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'farmOwner',
+            'farm_name' => 'OTP Test Farm',
+        ])->assertOk()
+            ->assertJsonPath('user.email', 'new-farm-owner@example.com')
+            ->assertJsonPath('user.role', 'farmOwner')
+            ->assertJsonPath('farms.0.name', 'OTP Test Farm');
+
+        $user = User::findOrFail($registration->json('user.id'));
+        $challenge = $this->beginOtpLogin($user->email, 'password123')
+            ->assertJsonPath('destination', 'n***@example.com');
+
+        Notification::assertSentTo($user, LoginOtpNotification::class);
+        $this->verifyOtpLogin($challenge, $user)
+            ->assertOk()
+            ->assertJsonStructure([
+                'access_token',
+                'refresh_token',
+                'user' => ['id', 'email', 'role'],
+                'farms',
+            ])
+            ->assertJsonPath('user.id', (string) $user->id)
+            ->assertJsonPath('user.role', 'farmOwner')
+            ->assertJsonPath('farms.0.name', 'OTP Test Farm');
+    }
+
     public function test_owner_can_register_with_the_mobile_onboarding_payload(): void
     {
         $this->postJson('/api/v1/auth/register', [
