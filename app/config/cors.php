@@ -6,7 +6,14 @@ return [
 
     'allowed_methods' => ['*'],
 
-    'allowed_origins' => array_filter(explode(',', env('CORS_ALLOWED_ORIGINS', ''))),
+    'allowed_origins' => array_values(array_filter(array_map(
+        'trim',
+        explode(
+            ',',
+            env('CORS_ALLOWED_ORIGINS')
+                ?: 'https://crm.pigworldsmart.com,https://buyers.pigworldsmart.com',
+        ),
+    ))),
 
     'allowed_origins_patterns' => [],
 
