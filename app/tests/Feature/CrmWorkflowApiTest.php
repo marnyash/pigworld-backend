@@ -15,6 +15,7 @@ use App\Models\InventoryMovement;
 use App\Models\Payment;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class CrmWorkflowApiTest extends TestCase
@@ -230,6 +231,70 @@ class CrmWorkflowApiTest extends TestCase
             ->assertJsonFragment(['name' => $worker->name, 'farm_name' => 'Central Directory Farm', 'role' => 'farmWorker'])
             ->assertJsonPath('data.relationships.0.farm_name', 'Central Directory Farm')
             ->assertJsonPath('data.relationships.0.owner.name', $owner->name);
+    }
+
+    public function test_global_crm_admin_can_delete_buyer_account_and_preserve_inquiries(): void
+    {
+        $admin = User::factory()->create(['role' => 'farmWorker']);
+        $admin->forceFill(['is_global_crm_admin' => true])->save();
+        $buyerUser = User::factory()->create(['role' => 'buyer']);
+        $buyer = Buyer::create(['user_id' => $buyerUser->id]);
+        $farm = Farm::create(['name' => 'Buyer account retention farm']);
+        $listingId = DB::table('pig_listings')->insertGetId([
+            'farm_id' => $farm->id,
+            'title' => 'Inquiry retention listing',
+            'breed' => 'Large White',
+            'price_per_pig' => 1000,
+            'created_by' => $buyerUser->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $inquiryId = DB::table('pig_inquiries')->insertGetId([
+            'pig_listing_id' => $listingId,
+            'buyer_name' => $buyerUser->name,
+            'buyer_user_id' => $buyerUser->id,
+            'buyer_id' => $buyer->id,
+            'phone' => '254712345678',
+            'quantity' => 1,
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->deleteJson("/api/v1/crm/buyers/{$buyer->id}")
+            ->assertNoContent();
+
+        $this->assertDatabaseMissing('users', ['id' => $buyerUser->id]);
+        $this->assertDatabaseMissing('buyers', ['id' => $buyer->id]);
+        $this->assertDatabaseHas('pig_inquiries', [
+            'id' => $inquiryId,
+            'buyer_id' => null,
+            'buyer_user_id' => null,
+        ]);
+        $this->assertDatabaseHas('pig_listings', [
+            'id' => $listingId,
+            'created_by' => null,
+        ]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/crm/buyers')
+            ->assertOk()
+            ->assertJsonCount(0, 'data')
+            ->assertJsonPath('meta.total', 0);
+    }
+
+    public function test_only_global_crm_admin_can_delete_registered_buyers(): void
+    {
+        $support = User::factory()->create(['role' => 'farmWorker', 'crm_role' => 'customer_support']);
+        $buyerUser = User::factory()->create(['role' => 'buyer']);
+        $buyer = Buyer::create(['user_id' => $buyerUser->id]);
+
+        $this->actingAs($support, 'sanctum')
+            ->deleteJson("/api/v1/crm/buyers/{$buyer->id}")
+            ->assertForbidden();
+
+        $this->assertDatabaseHas('users', ['id' => $buyerUser->id]);
     }
 
     public function test_crm_operations_lists_feed_medicine_and_emergency_records_for_accessible_farms(): void

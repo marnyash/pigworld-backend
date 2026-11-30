@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Buyer;
 use App\Models\Customer;
+use App\Models\CrmAuditLog;
 use App\Models\Farm;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class CrmDirectoryController extends Controller
 {
@@ -49,6 +51,34 @@ class CrmDirectoryController extends Controller
                 'total' => $buyers->total(),
             ],
         ]);
+    }
+
+    public function destroyBuyer(Request $request, Buyer $buyer): JsonResponse
+    {
+        abort_unless($request->user()->is_global_crm_admin, 403, 'Only the central CRM administrator can delete buyer accounts.');
+
+        $user = $buyer->user;
+        if ($user === null) {
+            abort(404, 'Buyer account not found.');
+        }
+
+        DB::transaction(function () use ($request, $buyer, $user): void {
+            CrmAuditLog::create([
+                'farm_id' => null,
+                'user_id' => $request->user()->id,
+                'action' => 'Permanently deleted buyer account',
+                'module' => 'Buyers',
+                'metadata' => [
+                    'deleted_user_id' => $user->id,
+                    'buyer_id' => $buyer->id,
+                ],
+            ]);
+
+            $user->tokens()->delete();
+            $user->delete();
+        });
+
+        return response()->json(null, 204);
     }
 
     public function overview(Request $request): JsonResponse

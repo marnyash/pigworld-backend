@@ -5,10 +5,12 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Farm\UpdateFarmMemberRequest;
 use App\Http\Resources\FarmMemberResource;
+use App\Models\CrmAuditLog;
 use App\Models\Farm;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 class FarmMemberController extends Controller
 {
@@ -44,13 +46,70 @@ class FarmMemberController extends Controller
             abort(404, 'Farm member not found.');
         }
 
-        if ($user->role === 'farmOwner' && $request->user()->crm_role !== 'admin' && ! $request->user()->is_global_crm_admin) {
-            abort(403, 'Only CRM administrators can remove a farm owner.');
+        if (! in_array($user->role, ['farmOwner', 'farmManager', 'farmWorker'], true)) {
+            abort(404, 'Farm member not found.');
         }
 
-        $farm->users()->detach($user->id);
+        if ($user->id === $request->user()->id) {
+            abort(422, 'You cannot delete your own account.');
+        }
 
-        return response()->json(['message' => 'Farm member removed.']);
+        if ($user->crm_role === 'admin' || $user->is_global_crm_admin) {
+            abort(422, 'CRM administrator accounts cannot be deleted from the farm directory.');
+        }
+
+        DB::transaction(function () use ($request, $farm, $user): void {
+            CrmAuditLog::create([
+                'farm_id' => $farm->id,
+                'user_id' => $request->user()->id,
+                'action' => 'Permanently deleted farm member account',
+                'module' => 'Directory',
+                'metadata' => [
+                    'deleted_user_id' => $user->id,
+                    'role' => $user->role,
+                ],
+            ]);
+
+            $user->tokens()->delete();
+            $user->delete();
+        });
+
+        return response()->json(['message' => 'Farm member account deleted.']);
+    }
+
+    public function destroyUnassigned(Request $request, User $user): JsonResponse
+    {
+        abort_unless($request->user()->is_global_crm_admin, 403, 'Only the central CRM administrator can delete unassigned farm accounts.');
+
+        if (! in_array($user->role, ['farmOwner', 'farmManager', 'farmWorker'], true) || $user->farms()->exists()) {
+            abort(404, 'Unassigned farm member not found.');
+        }
+
+        if ($user->id === $request->user()->id) {
+            abort(422, 'You cannot delete your own account.');
+        }
+
+        if ($user->crm_role === 'admin' || $user->is_global_crm_admin) {
+            abort(422, 'CRM administrator accounts cannot be deleted from the farm directory.');
+        }
+
+        DB::transaction(function () use ($request, $user): void {
+            CrmAuditLog::create([
+                'farm_id' => null,
+                'user_id' => $request->user()->id,
+                'action' => 'Permanently deleted unassigned farm member account',
+                'module' => 'Directory',
+                'metadata' => [
+                    'deleted_user_id' => $user->id,
+                    'role' => $user->role,
+                ],
+            ]);
+
+            $user->tokens()->delete();
+            $user->delete();
+        });
+
+        return response()->json(['message' => 'Farm member account deleted.']);
     }
 
     private function authorizeMember(Request $request, Farm $farm): void
