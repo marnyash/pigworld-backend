@@ -8,6 +8,7 @@ use App\Http\Resources\FarmMemberResource;
 use App\Models\CrmAuditLog;
 use App\Models\Farm;
 use App\Models\User;
+use App\Services\FarmDeletionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -37,7 +38,7 @@ class FarmMemberController extends Controller
         return response()->json(['data' => new FarmMemberResource($farm->users()->findOrFail($user->id))]);
     }
 
-    public function destroy(Request $request, Farm $farm, User $user): JsonResponse
+    public function destroy(Request $request, Farm $farm, User $user, FarmDeletionService $farmDeletion): JsonResponse
     {
         $this->authorizeDirectoryAdmin($request, $farm);
         $isFarmMember = $farm->users()->where('users.id', $user->id)->exists();
@@ -58,23 +59,21 @@ class FarmMemberController extends Controller
             abort(422, 'CRM administrator accounts cannot be deleted from the farm directory.');
         }
 
-        DB::transaction(function () use ($request, $farm, $user): void {
-            CrmAuditLog::create([
-                'farm_id' => $farm->id,
-                'user_id' => $request->user()->id,
-                'action' => 'Permanently deleted farm member account',
-                'module' => 'Directory',
-                'metadata' => [
-                    'deleted_user_id' => $user->id,
-                    'role' => $user->role,
-                ],
-            ]);
+        if ($user->role === 'farmOwner') {
+            $ownedFarms = $user->farms()->get();
 
-            $user->tokens()->delete();
-            $user->delete();
-        });
+            if ($ownedFarms->isNotEmpty()) {
+                $farmDeletion->deleteFarms($ownedFarms, $request->user());
+            } else {
+                $farmDeletion->removeMember($farm, $user, $request->user());
+            }
 
-        return response()->json(['message' => 'Farm member account deleted.']);
+            return response()->json(['message' => 'Farm owner and all owned farms deleted.']);
+        }
+
+        $farmDeletion->removeMember($farm, $user, $request->user());
+
+        return response()->json(['message' => 'Farm member removed. Their account was deleted if it was not linked to another farm.']);
     }
 
     public function destroyUnassigned(Request $request, User $user): JsonResponse

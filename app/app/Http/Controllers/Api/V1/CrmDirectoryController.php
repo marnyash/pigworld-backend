@@ -8,12 +8,22 @@ use App\Models\Customer;
 use App\Models\CrmAuditLog;
 use App\Models\Farm;
 use App\Models\User;
+use App\Services\FarmDeletionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
 class CrmDirectoryController extends Controller
 {
+    public function destroyFarm(Request $request, Farm $farm, FarmDeletionService $farmDeletion): JsonResponse
+    {
+        abort_unless($request->user()->is_global_crm_admin, 403, 'Only the central CRM administrator can delete a farm.');
+
+        $farmDeletion->deleteFarm($farm, $request->user());
+
+        return response()->json(['message' => 'Farm and its farm records deleted.']);
+    }
+
     public function buyers(Request $request): JsonResponse
     {
         $this->authorizeCrmAccess($request);

@@ -154,6 +154,7 @@ Route::prefix('v1')->group(function () {
         Route::get('crm/operations/emergencies', [CrmOperationsController::class, 'emergencies']);
         Route::get('crm/operations/herd', [CrmOperationsController::class, 'herd']);
         Route::get('crm/directories/overview', [CrmDirectoryController::class, 'overview']);
+        Route::delete('crm/directory/farms/{farm}', [CrmDirectoryController::class, 'destroyFarm']);
         Route::get('crm/buyers', [CrmDirectoryController::class, 'buyers']);
         Route::delete('crm/buyers/{buyer}', [CrmDirectoryController::class, 'destroyBuyer']);
         Route::delete('crm/directory/members/{user}', [FarmMemberController::class, 'destroyUnassigned']);
