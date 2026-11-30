@@ -146,6 +146,19 @@ class CrmDirectoryController extends Controller
                 'piglet_age_groups' => $this->pigletAgeGroups($farm, $animals),
             ]];
         })->values();
+        $unassignedFarmOwners = $members
+            ->where('role', 'farmOwner')
+            ->whereNull('farm_id')
+            ->map(fn (array $owner): array => [
+                ...$owner,
+                'payment_status' => 'pending',
+                'number_of_pigs' => 0,
+                'mother_pigs' => 0,
+                'piglets' => 0,
+                'piglet_age_groups' => [],
+            ])
+            ->values();
+        $farmOwners = $farmOwners->concat($unassignedFarmOwners)->values();
 
         $relationships = $farms->map(function ($farm): array {
             $users = $farm->users;

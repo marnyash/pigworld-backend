@@ -189,6 +189,7 @@ class CrmWorkflowApiTest extends TestCase
         $manager = User::factory()->create(['role' => 'farmManager']);
         $worker = User::factory()->create(['role' => 'farmWorker']);
         $unassignedWorker = User::factory()->create(['role' => 'farmWorker']);
+        $unassignedOwner = User::factory()->create(['role' => 'farmOwner']);
         $buyer = User::factory()->create(['role' => 'buyer']);
         Buyer::create(['user_id' => $buyer->id]);
         $farm = Farm::create(['name' => 'Directory Farm']);
@@ -201,6 +202,9 @@ class CrmWorkflowApiTest extends TestCase
             ->assertJsonFragment(['name' => $owner->name, 'farm_name' => 'Directory Farm', 'role' => 'farmOwner'])
             ->assertJsonFragment(['name' => $manager->name, 'farm_name' => 'Directory Farm', 'role' => 'farmManager'])
             ->assertJsonFragment(['name' => $worker->name, 'farm_name' => 'Directory Farm', 'role' => 'farmWorker'])
+            ->assertJsonPath('data.farm_owners.1.name', $unassignedOwner->name)
+            ->assertJsonPath('data.farm_owners.1.farm_name', 'Not assigned')
+            ->assertJsonPath('data.farm_owners.1.farm_id', null)
             ->assertJsonFragment(['name' => $unassignedWorker->name, 'farm_name' => 'Not assigned', 'role' => 'farmWorker'])
             ->assertJsonPath('data.relationships.0.farm_name', 'Directory Farm')
             ->assertJsonPath('data.relationships.0.owner.name', $owner->name)
