@@ -37,11 +37,15 @@ class FarmMemberController extends Controller
 
     public function destroy(Request $request, Farm $farm, User $user): JsonResponse
     {
-        $this->authorizeOwner($request, $farm);
+        $this->authorizeDirectoryAdmin($request, $farm);
         $isFarmMember = $farm->users()->where('users.id', $user->id)->exists();
 
-        if (! $isFarmMember || $user->role === 'farmOwner') {
+        if (! $isFarmMember) {
             abort(404, 'Farm member not found.');
+        }
+
+        if ($user->role === 'farmOwner' && $request->user()->crm_role !== 'admin' && ! $request->user()->is_global_crm_admin) {
+            abort(403, 'Only CRM administrators can remove a farm owner.');
         }
 
         $farm->users()->detach($user->id);
@@ -65,6 +69,19 @@ class FarmMemberController extends Controller
 
         if (! $isOwner) {
             abort(403, 'Only the farm owner can manage member policies.');
+        }
+    }
+
+    private function authorizeDirectoryAdmin(Request $request, Farm $farm): void
+    {
+        $hasFarmAccess = $request->user()->is_global_crm_admin
+            || $request->user()->farms()->where('farms.id', $farm->id)->exists();
+        $canManageDirectory = $request->user()->is_global_crm_admin
+            || $request->user()->crm_role === 'admin'
+            || ($request->user()->crm_role === null && $request->user()->role === 'farmOwner');
+
+        if (! $hasFarmAccess || ! $canManageDirectory) {
+            abort(403, 'Only CRM administrators or the farm owner can remove farm members.');
         }
     }
 }
