@@ -61,7 +61,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
     });
 
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', \App\Http\Middleware\EnsureFarmSubscription::class])->group(function () {
         Route::get('marketplace/buyer/deliveries', [PigMarketplaceController::class, 'buyerDeliveries']);
         Route::post('/auth/push-token', [PushDeviceController::class, 'store']);
         Route::delete('/auth/push-token', [PushDeviceController::class, 'destroy']);

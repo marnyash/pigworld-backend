@@ -115,7 +115,7 @@ class AuthController extends Controller
             return [$user];
         });
 
-        return $this->authResponse($user->fresh());
+        return $this->otpChallenge($user->fresh(), true);
     }
 
     public function login(LoginRequest $request): JsonResponse
@@ -130,35 +130,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['identifier' => ['These credentials do not match our records.']]);
         }
 
-        $code = (string) random_int(100000, 999999);
-        $challengeId = (string) Str::uuid();
-
-        LoginOtp::query()->where('user_id', $user->id)->delete();
-        LoginOtp::create([
-            'challenge_id' => $challengeId,
-            'user_id' => $user->id,
-            'code_hash' => Hash::make($code),
-            'remember_me' => $request->boolean('remember_me'),
-            'attempts' => 0,
-            'expires_at' => now()->addMinutes(10),
-        ]);
-
-        try {
-            Notification::send($user, new LoginOtpNotification($code));
-        } catch (Throwable $exception) {
-            LoginOtp::where('challenge_id', $challengeId)->delete();
-            report($exception);
-            throw ValidationException::withMessages([
-                'identifier' => ['Unable to send a verification code right now. Please try again.'],
-            ]);
-        }
-
-        return response()->json([
-            'otp_required' => true,
-            'challenge_id' => $challengeId,
-            'destination' => $this->maskedEmail($user->email),
-            'expires_in' => 600,
-        ]);
+        return $this->otpChallenge($user, $request->boolean('remember_me'));
     }
 
     public function verifyLoginOtp(VerifyLoginOtpRequest $request): JsonResponse
@@ -185,7 +157,12 @@ class AuthController extends Controller
 
             $challenge->update(['consumed_at' => now()]);
 
-            return [$challenge->user, $challenge->remember_me];
+            $user = $challenge->user;
+            if ($user->email_verified_at === null) {
+                $user->forceFill(['email_verified_at' => now()])->save();
+            }
+
+            return [$user, $challenge->remember_me];
         });
 
         if ($user === null || $user->crm_closed_at !== null) {
@@ -274,7 +251,7 @@ class AuthController extends Controller
             throw ValidationException::withMessages(['email' => ['No active Pig World account is associated with this Google email.']]);
         }
 
-        return $this->authResponse($user);
+        return $this->otpChallenge($user, true);
     }
 
     public function refresh(RefreshTokenRequest $request): JsonResponse
@@ -466,6 +443,39 @@ class AuthController extends Controller
     private function passwordResetRateLimitKey(Request $request, string $email): string
     {
         return 'password-reset:'.hash('sha256', strtolower($email)).':'.hash('sha256', (string) $request->ip());
+    }
+
+    private function otpChallenge(User $user, bool $rememberMe): JsonResponse
+    {
+        $code = (string) random_int(100000, 999999);
+        $challengeId = (string) Str::uuid();
+
+        LoginOtp::query()->where('user_id', $user->id)->delete();
+        LoginOtp::create([
+            'challenge_id' => $challengeId,
+            'user_id' => $user->id,
+            'code_hash' => Hash::make($code),
+            'remember_me' => $rememberMe,
+            'attempts' => 0,
+            'expires_at' => now()->addMinutes(10),
+        ]);
+
+        try {
+            Notification::send($user, new LoginOtpNotification($code));
+        } catch (Throwable $exception) {
+            LoginOtp::where('challenge_id', $challengeId)->delete();
+            report($exception);
+            throw ValidationException::withMessages([
+                'identifier' => ['Unable to send a verification code right now. Please try again.'],
+            ]);
+        }
+
+        return response()->json([
+            'otp_required' => true,
+            'challenge_id' => $challengeId,
+            'destination' => $this->maskedEmail($user->email),
+            'expires_in' => 600,
+        ]);
     }
 
     private function maskedEmail(string $email): string

@@ -122,7 +122,10 @@ class PigMarketplaceApiTest extends TestCase
             'quantity' => 1,
         ])->assertNotFound();
 
-        $otherFarm = Farm::create(['name' => 'Other farm']);
+        $otherFarm = Farm::create([
+            'name' => 'Other farm',
+            'subscription_plan' => 'starter',
+        ]);
         $this->actingAs($owner, 'sanctum')
             ->getJson("/api/v1/farms/{$otherFarm->id}/pig-listings")
             ->assertForbidden();
@@ -205,21 +208,15 @@ class PigMarketplaceApiTest extends TestCase
             'created_by' => $owner->id,
         ]);
 
-        $buyerId = $this->postJson('/api/v1/auth/register', [
+        $buyer = User::factory()->create([
             'name' => 'Buyer One',
             'email' => 'buyer@example.com',
             'phone' => '+254711000123',
-            'password' => 'BuyerPass123',
-            'password_confirmation' => 'BuyerPass123',
             'role' => 'buyer',
-        ])
-            ->assertOk()
-            ->assertJsonPath('user.role', 'buyer')
-            ->assertJsonPath('farms', [])
-            ->json('user.id');
+        ]);
+        $buyer->buyer()->create([]);
 
-        $this->assertDatabaseHas('buyers', ['user_id' => $buyerId]);
-        $buyer = User::findOrFail($buyerId);
+        $this->assertDatabaseHas('buyers', ['user_id' => $buyer->id]);
         $this->postJson("/api/v1/marketplace/pigs/{$listing->id}/buyer-inquiries", [
             'buyer_name' => $buyer->name,
             'phone' => $buyer->phone,
@@ -329,7 +326,11 @@ class PigMarketplaceApiTest extends TestCase
     private function farmWithOwner(): array
     {
         $owner = User::factory()->create(['role' => 'farmOwner']);
-        $farm = Farm::create(['name' => 'Marketplace farm', 'location' => 'Nakuru']);
+        $farm = Farm::create([
+            'name' => 'Marketplace farm',
+            'location' => 'Nakuru',
+            'subscription_plan' => 'starter',
+        ]);
         $farm->users()->attach($owner->id);
 
         return [$owner, $farm];

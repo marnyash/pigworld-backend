@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Farm;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
@@ -16,7 +17,7 @@ class FarmJoinRequestApiTest extends TestCase
     {
         $owner = User::factory()->create(['role' => 'farmOwner']);
         $worker = User::factory()->create(['role' => 'farmWorker']);
-        $farm = Farm::create(['name' => 'Green Valley']);
+        $farm = Farm::create(['name' => 'Green Valley', 'subscription_plan' => 'starter']);
         $owner->farms()->attach($farm);
 
         Sanctum::actingAs($worker);
@@ -47,6 +48,7 @@ class FarmJoinRequestApiTest extends TestCase
 
     public function test_manager_can_register_without_a_farm(): void
     {
+        Notification::fake();
         $this->postJson('/api/v1/auth/register', [
             'name' => 'New Manager',
             'email' => 'manager@example.com',
@@ -54,6 +56,6 @@ class FarmJoinRequestApiTest extends TestCase
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'role' => 'farmManager',
-        ])->assertOk()->assertJsonCount(0, 'farms');
+        ])->assertOk()->assertJsonPath('otp_required', true);
     }
 }

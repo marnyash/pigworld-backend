@@ -21,6 +21,7 @@ class AuthApiTest extends TestCase
 
     public function test_owner_can_register_with_a_phone_and_login_by_phone(): void
     {
+        Notification::fake();
         $registration = $this->postJson('/api/v1/auth/register', [
             'name' => 'Owner',
             'email' => 'owner@example.com',
@@ -32,27 +33,27 @@ class AuthApiTest extends TestCase
         ]);
 
         $registration->assertOk()
-            ->assertJsonPath('user.phone', '+15551234567')
-            ->assertJsonPath('user.role', 'farmOwner')
-            ->assertJsonPath('farms.0.name', 'Green Valley Farm');
+            ->assertJsonPath('otp_required', true)
+            ->assertJsonMissingPath('access_token');
+        $user = User::where('phone', '+15551234567')->firstOrFail();
+        $farm = $user->farms()->firstOrFail();
         $this->assertDatabaseHas('farm_notifications', [
-            'farm_id' => $registration->json('farms.0.id'),
-            'recipient_id' => $registration->json('user.id'),
+            'farm_id' => $farm->id,
+            'recipient_id' => $user->id,
             'type' => 'welcome',
             'title' => 'Welcome Owner to Pig World Smart',
             'body' => 'We will be with you all the way.',
         ]);
 
-        Notification::fake();
-        $login = $this->beginOtpLogin('+15551234567', 'password123');
-        $this->assertDatabaseHas('login_otps', ['user_id' => $registration->json('user.id')]);
-        $verified = $this->verifyOtpLogin($login, User::findOrFail($registration->json('user.id')));
+        $verified = $this->verifyOtpLogin($registration, $user);
         $verified->assertOk()->assertJsonStructure([
             'access_token',
             'refresh_token',
             'user' => ['id', 'phone', 'role'],
             'farms',
-        ]);
+        ])->assertJsonPath('user.phone', '+15551234567')
+            ->assertJsonPath('user.role', 'farmOwner')
+            ->assertJsonPath('farms.0.name', 'Green Valley Farm');
     }
 
     public function test_new_farm_owner_can_register_login_by_email_receive_otp_and_sign_in(): void
@@ -67,17 +68,12 @@ class AuthApiTest extends TestCase
             'password_confirmation' => 'password123',
             'role' => 'farmOwner',
             'farm_name' => 'OTP Test Farm',
-        ])->assertOk()
-            ->assertJsonPath('user.email', 'new-farm-owner@example.com')
-            ->assertJsonPath('user.role', 'farmOwner')
-            ->assertJsonPath('farms.0.name', 'OTP Test Farm');
+        ])->assertOk()->assertJsonPath('otp_required', true);
 
-        $user = User::findOrFail($registration->json('user.id'));
-        $challenge = $this->beginOtpLogin($user->email, 'password123')
-            ->assertJsonPath('destination', 'n***@example.com');
+        $user = User::where('email', 'new-farm-owner@example.com')->firstOrFail();
 
         Notification::assertSentTo($user, LoginOtpNotification::class);
-        $this->verifyOtpLogin($challenge, $user)
+        $this->verifyOtpLogin($registration, $user)
             ->assertOk()
             ->assertJsonStructure([
                 'access_token',
@@ -92,7 +88,8 @@ class AuthApiTest extends TestCase
 
     public function test_owner_can_register_with_the_mobile_onboarding_payload(): void
     {
-        $this->postJson('/api/v1/auth/register', [
+        Notification::fake();
+        $registration = $this->postJson('/api/v1/auth/register', [
             'name' => 'Mobile Owner',
             'email' => 'mobile-owner@example.com',
             'phone' => '+254712345678',
@@ -105,13 +102,16 @@ class AuthApiTest extends TestCase
                 ['count' => 8, 'age_months' => 3],
             ],
             'pregnant_pig_count' => 4,
-        ])->assertOk()
-            ->assertJsonPath('user.phone', '+254712345678')
-            ->assertJsonPath('farms.0.name', 'Mobile Farm')
-            ->assertJsonPath('farms.0.mother_pig_count', 12)
-            ->assertJsonPath('farms.0.piglet_groups.0.count', 8)
-            ->assertJsonPath('farms.0.piglet_groups.0.age_months', 3)
-            ->assertJsonPath('farms.0.pregnant_pig_count', 4);
+        ])->assertOk()->assertJsonPath('otp_required', true);
+
+        $user = User::where('phone', '+254712345678')->firstOrFail();
+        $this->assertNull($user->email_verified_at);
+        $farm = $user->farms()->firstOrFail();
+        $this->assertSame(12, $farm->mother_pig_count);
+        $this->assertSame([['count' => 8, 'age_months' => 3]], $farm->piglet_groups);
+        $this->assertSame(4, $farm->pregnant_pig_count);
+        $this->verifyOtpLogin($registration, $user)->assertOk();
+        $this->assertNotNull($user->fresh()->email_verified_at);
     }
 
     public function test_buyer_can_register_and_complete_otp_login(): void
@@ -124,13 +124,12 @@ class AuthApiTest extends TestCase
             'password' => 'password123',
             'password_confirmation' => 'password123',
             'role' => 'buyer',
-        ])->assertOk()->assertJsonPath('user.role', 'buyer');
+        ])->assertOk()->assertJsonPath('otp_required', true);
 
-        $buyer = User::findOrFail($registration->json('user.id'));
+        $buyer = User::where('email', 'buyer-login@example.com')->firstOrFail();
         $this->assertDatabaseHas('buyers', ['user_id' => $buyer->id]);
 
-        $challenge = $this->beginOtpLogin($buyer->email, 'password123');
-        $this->verifyOtpLogin($challenge, $buyer)
+        $this->verifyOtpLogin($registration, $buyer)
             ->assertOk()
             ->assertJsonPath('user.id', (string) $buyer->id)
             ->assertJsonPath('user.role', 'buyer');
@@ -140,6 +139,7 @@ class AuthApiTest extends TestCase
     {
         $farm = Farm::create(['name' => 'Invite Farm']);
 
+        Notification::fake();
         $response = $this->postJson('/api/v1/auth/register', [
             'name' => 'New Manager',
             'email' => 'manager@example.com',
@@ -148,11 +148,12 @@ class AuthApiTest extends TestCase
             'password_confirmation' => 'password123',
             'role' => 'farmManager',
             'invite_code' => $farm->invite_code,
-        ])->assertOk();
+        ])->assertOk()->assertJsonPath('otp_required', true);
+        $member = User::where('email', 'manager@example.com')->firstOrFail();
 
         $this->assertDatabaseHas('farm_notifications', [
             'farm_id' => $farm->id,
-            'recipient_id' => $response->json('user.id'),
+            'recipient_id' => $member->id,
             'type' => 'welcome',
             'title' => 'Welcome New Manager to Pig World Smart',
             'body' => 'We will be with you all the way.',
@@ -212,6 +213,7 @@ class AuthApiTest extends TestCase
             $this->assertTrue(Schema::hasColumn('farms', $column), "Missing farms.$column");
         }
 
+        Notification::fake();
         $this->postJson('/api/v1/auth/register', [
             'name' => 'Repaired Owner',
             'email' => 'repaired-owner@example.com',
@@ -220,9 +222,9 @@ class AuthApiTest extends TestCase
             'password_confirmation' => 'password123',
             'role' => 'farmOwner',
             'farm_name' => 'Repaired Farm',
-        ])->assertOk()
-            ->assertJsonPath('user.phone', '+15551234568')
-            ->assertJsonPath('farms.0.name', 'Repaired Farm');
+        ])->assertOk()->assertJsonPath('otp_required', true);
+        $repairedOwner = User::where('phone', '+15551234568')->firstOrFail();
+        $this->assertSame('Repaired Farm', $repairedOwner->farms()->firstOrFail()->name);
     }
 
     public function test_subscription_plan_repair_migration_restores_a_missing_farm_column(): void
@@ -250,11 +252,11 @@ class AuthApiTest extends TestCase
             'farm_name' => 'First Farm',
         ];
 
-        $this->postJson('/api/v1/auth/register', $payload)->assertOk();
+        Notification::fake();
+        $this->postJson('/api/v1/auth/register', $payload)->assertOk()->assertJsonPath('otp_required', true);
         $this->postJson('/api/v1/auth/register', [...$payload, 'farm_name' => 'Second Farm'])
             ->assertOk()
-            ->assertJsonCount(2, 'farms')
-            ->assertJsonFragment(['name' => 'Second Farm']);
+            ->assertJsonPath('otp_required', true);
 
         $this->assertDatabaseCount('users', 1);
         $this->assertDatabaseCount('farms', 2);
@@ -262,6 +264,7 @@ class AuthApiTest extends TestCase
 
     public function test_existing_identity_requires_the_same_password_when_adding_a_farm(): void
     {
+        Notification::fake();
         $this->postJson('/api/v1/auth/register', [
             'name' => 'Owner',
             'email' => 'owner@example.com',

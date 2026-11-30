@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Models\Farm;
 use App\Models\SubscriptionPlan;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -10,6 +11,40 @@ use Tests\TestCase;
 class SubscriptionPlanApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_unsubscribed_farm_features_are_blocked_until_owner_activates_a_plan(): void
+    {
+        $owner = User::factory()->create(['role' => 'farmOwner']);
+        $worker = User::factory()->create(['role' => 'farmWorker']);
+        $farm = Farm::create(['name' => 'Unsubscribed Farm']);
+        $farm->users()->attach([$owner->id, $worker->id]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->getJson("/api/v1/farms/{$farm->id}/overview")
+            ->assertStatus(402)
+            ->assertJsonPath('error', 'subscription_required');
+
+        $this->actingAs($worker, 'sanctum')
+            ->getJson("/api/v1/farms/{$farm->id}/overview")
+            ->assertStatus(402)
+            ->assertJsonPath('error', 'subscription_required');
+
+        SubscriptionPlan::create([
+            'code' => 'starter',
+            'name' => 'Starter',
+            'amount' => 0,
+            'currency' => 'USD',
+            'active' => true,
+        ]);
+
+        $this->actingAs($owner, 'sanctum')
+            ->patchJson("/api/v1/farms/{$farm->id}/subscription", ['plan' => 'starter'])
+            ->assertOk();
+
+        $this->actingAs($worker, 'sanctum')
+            ->getJson("/api/v1/farms/{$farm->id}/overview")
+            ->assertOk();
+    }
 
     public function test_crm_admin_can_create_a_subscription_plan(): void
     {

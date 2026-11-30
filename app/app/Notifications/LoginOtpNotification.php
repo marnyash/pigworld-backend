@@ -23,9 +23,9 @@ class LoginOtpNotification extends Notification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Your Pig World Smart sign-in code')
-            ->greeting('Sign-in verification')
-            ->line('Use this one-time code to finish signing in:')
+            ->subject('Your Pig World Smart verification code')
+            ->greeting('Account verification')
+            ->line('Use this one-time code to verify your account or finish signing in:')
             ->line($this->code)
             ->line('This code expires in 10 minutes. If you did not request it, you can ignore this email.');
     }
