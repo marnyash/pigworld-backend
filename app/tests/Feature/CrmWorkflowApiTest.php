@@ -208,6 +208,26 @@ class CrmWorkflowApiTest extends TestCase
             ->assertJsonCount(2, 'data.relationships.0.workers');
     }
 
+    public function test_global_crm_admin_can_view_farm_members_across_all_farms(): void
+    {
+        $admin = User::factory()->create(['role' => 'farmWorker']);
+        $admin->forceFill(['is_global_crm_admin' => true])->save();
+        $owner = User::factory()->create(['role' => 'farmOwner']);
+        $manager = User::factory()->create(['role' => 'farmManager']);
+        $worker = User::factory()->create(['role' => 'farmWorker']);
+        $farm = Farm::create(['name' => 'Central Directory Farm']);
+        $farm->users()->attach([$owner->id, $manager->id, $worker->id]);
+
+        $this->actingAs($admin, 'sanctum')
+            ->getJson('/api/v1/crm/directories/overview')
+            ->assertOk()
+            ->assertJsonFragment(['name' => $owner->name, 'farm_name' => 'Central Directory Farm', 'role' => 'farmOwner'])
+            ->assertJsonFragment(['name' => $manager->name, 'farm_name' => 'Central Directory Farm', 'role' => 'farmManager'])
+            ->assertJsonFragment(['name' => $worker->name, 'farm_name' => 'Central Directory Farm', 'role' => 'farmWorker'])
+            ->assertJsonPath('data.relationships.0.farm_name', 'Central Directory Farm')
+            ->assertJsonPath('data.relationships.0.owner.name', $owner->name);
+    }
+
     public function test_crm_operations_lists_feed_medicine_and_emergency_records_for_accessible_farms(): void
     {
         $support = User::factory()->create(['role' => 'farmWorker', 'crm_role' => 'customer_support']);

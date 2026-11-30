@@ -55,24 +55,28 @@ class FarmMemberApiTest extends TestCase
         ]);
     }
 
-    public function test_farm_crm_admin_can_remove_a_farm_member(): void
+    public function test_global_crm_admin_can_remove_farm_owners_managers_and_workers(): void
     {
         $admin = User::factory()->create([
-            'role' => 'farmOwner',
-            'crm_role' => 'admin',
+            'role' => 'farmWorker',
         ]);
-        $member = User::factory()->create(['role' => 'farmWorker']);
-        $farm = Farm::create(['name' => 'CRM admin member removal farm']);
-        $farm->users()->attach([$admin->id, $member->id]);
+        $admin->forceFill(['is_global_crm_admin' => true])->save();
+        $owner = User::factory()->create(['role' => 'farmOwner']);
+        $manager = User::factory()->create(['role' => 'farmManager']);
+        $worker = User::factory()->create(['role' => 'farmWorker']);
+        $farm = Farm::create(['name' => 'Global CRM admin member removal farm']);
+        $farm->users()->attach([$owner->id, $manager->id, $worker->id]);
 
-        $this->actingAs($admin, 'sanctum')
-            ->deleteJson("/api/v1/farms/{$farm->id}/members/{$member->id}")
-            ->assertOk()
-            ->assertJsonPath('message', 'Farm member removed.');
+        foreach ([$owner, $manager, $worker] as $member) {
+            $this->actingAs($admin, 'sanctum')
+                ->deleteJson("/api/v1/farms/{$farm->id}/members/{$member->id}")
+                ->assertOk()
+                ->assertJsonPath('message', 'Farm member removed.');
 
-        $this->assertDatabaseMissing('farm_user', [
-            'farm_id' => $farm->id,
-            'user_id' => $member->id,
-        ]);
+            $this->assertDatabaseMissing('farm_user', [
+                'farm_id' => $farm->id,
+                'user_id' => $member->id,
+            ]);
+        }
     }
 }

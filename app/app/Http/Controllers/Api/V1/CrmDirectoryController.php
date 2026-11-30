@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Models\Buyer;
 use App\Models\Customer;
+use App\Models\Farm;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -53,8 +54,10 @@ class CrmDirectoryController extends Controller
     public function overview(Request $request): JsonResponse
     {
         $this->authorizeCrmAccess($request);
-        $farmIds = $request->user()->farms()->pluck('farms.id');
-        $farms = $request->user()->farms()
+        $farmsQuery = $request->user()->is_global_crm_admin
+            ? Farm::query()
+            : $request->user()->farms();
+        $farms = $farmsQuery
             ->with([
                 'users' => fn ($query) => $query->select('users.id', 'users.name', 'users.email', 'users.phone', 'users.role', 'users.crm_closed_at'),
                 'payments' => fn ($query) => $query->latest('created_at'),
@@ -62,6 +65,7 @@ class CrmDirectoryController extends Controller
             ])
             ->orderBy('name')
             ->get();
+        $farmIds = $farms->modelKeys();
 
         $customers = Customer::query()
             ->whereIn('farm_id', $farmIds)
@@ -205,8 +209,9 @@ class CrmDirectoryController extends Controller
 
     private function authorizeCrmAccess(Request $request): void
     {
-        $role = $request->user()->crm_role ?? ($request->user()->role === 'farmOwner' ? 'admin' : null);
-        if (! in_array($role, ['admin', 'finance', 'customer_support'], true)) {
+        $user = $request->user();
+        $role = $user->crm_role ?? ($user->role === 'farmOwner' ? 'admin' : null);
+        if (! $user->is_global_crm_admin && ! in_array($role, ['admin', 'finance', 'customer_support'], true)) {
             abort(403, 'Only CRM staff can access directories.');
         }
     }
