@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Farm;
+use App\Models\Payment;
 use App\Models\RefreshToken;
 use App\Models\User;
 use App\Notifications\LoginOtpNotification;
@@ -84,6 +85,36 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('user.id', (string) $user->id)
             ->assertJsonPath('user.role', 'farmOwner')
             ->assertJsonPath('farms.0.name', 'OTP Test Farm');
+    }
+
+    public function test_login_restores_subscription_from_a_successful_payment_before_returning_farms(): void
+    {
+        Notification::fake();
+        $owner = User::factory()->create([
+            'role' => 'farmOwner',
+            'password' => bcrypt('password123'),
+        ]);
+        $farm = Farm::create(['name' => 'Previously Paid Farm']);
+        $owner->farms()->attach($farm);
+        Payment::create([
+            'farm_id' => $farm->id,
+            'user_id' => $owner->id,
+            'plan_code' => 'starter',
+            'mother_pig_count' => 12,
+            'amount' => 10,
+            'currency' => 'KES',
+            'phone' => '254700000001',
+            'status' => 'paid',
+            'mpesa_receipt' => 'QWE456',
+            'paid_at' => now(),
+        ]);
+
+        $challenge = $this->beginOtpLogin($owner->email, 'password123');
+        $this->verifyOtpLogin($challenge, $owner)
+            ->assertOk()
+            ->assertJsonPath('farms.0.subscription_plan', 'starter');
+
+        $this->assertSame('starter', $farm->fresh()->subscription_plan);
     }
 
     public function test_owner_can_register_with_the_mobile_onboarding_payload(): void

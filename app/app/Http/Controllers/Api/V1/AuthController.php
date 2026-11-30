@@ -488,12 +488,29 @@ class AuthController extends Controller
     private function authResponse(User $user, bool $rememberMe = true): JsonResponse
     {
         $pair = $this->tokens->issue($user, $rememberMe);
+        $farms = $user->farms;
+
+        foreach ($farms as $farm) {
+            if ($farm->subscription_plan !== null) {
+                continue;
+            }
+
+            $paidPlanCode = $farm->payments()
+                ->where('status', 'paid')
+                ->orderByDesc('paid_at')
+                ->orderByDesc('id')
+                ->value('plan_code');
+
+            if ($paidPlanCode !== null) {
+                $farm->update(['subscription_plan' => $paidPlanCode]);
+            }
+        }
 
         return response()->json([
             'access_token' => $pair['access_token'],
             'refresh_token' => $pair['refresh_token'],
             'user' => new UserResource($user),
-            'farms' => FarmResource::collection($user->farms),
+            'farms' => FarmResource::collection($farms),
         ]);
     }
 }
