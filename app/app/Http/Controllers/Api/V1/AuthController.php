@@ -83,6 +83,8 @@ class AuthController extends Controller
                 ? Farm::create([
                     'name' => $data['farm_name'],
                     'mother_pig_count' => $data['mother_pig_count'] ?? 0,
+                    'male_pig_count' => $data['male_pig_count'] ?? 0,
+                    'female_pig_count' => $data['female_pig_count'] ?? 0,
                     'piglet_groups' => $data['piglet_groups'] ?? [],
                     'pregnant_pig_count' => $data['pregnant_pig_count'] ?? 0,
                 ])

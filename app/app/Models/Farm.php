@@ -20,6 +20,8 @@ class Farm extends Model
         'created_by',
         'invite_code',
         'mother_pig_count',
+        'male_pig_count',
+        'female_pig_count',
         'piglet_groups',
         'pregnant_pig_count',
         'subscription_plan',
@@ -29,6 +31,8 @@ class Farm extends Model
     {
         return [
             'mother_pig_count' => 'integer',
+            'male_pig_count' => 'integer',
+            'female_pig_count' => 'integer',
             'latitude' => 'float',
             'longitude' => 'float',
             'piglet_groups' => 'array',

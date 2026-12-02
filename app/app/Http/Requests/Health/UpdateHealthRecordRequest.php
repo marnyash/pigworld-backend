@@ -26,7 +26,7 @@ class UpdateHealthRecordRequest extends FormRequest
                 Rule::exists('animals', 'id')->where('farm_id', $farmId),
             ],
             'pig_id' => ['sometimes', 'nullable', 'string', 'max:50'],
-            'type' => ['sometimes', Rule::in(['vaccination', 'treatment', 'deworming', 'mortality'])],
+            'type' => ['sometimes', Rule::in(['vaccination', 'treatment', 'deworming', 'mortality', 'lifecycle'])],
             'status' => ['sometimes', Rule::in(['healthy', 'recovering', 'critical', 'deceased'])],
             'rfid' => ['nullable', 'string', 'max:100'],
             'symptoms' => ['nullable', 'array'],

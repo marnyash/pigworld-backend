@@ -129,6 +129,8 @@ class AuthApiTest extends TestCase
             'role' => 'farmOwner',
             'farm_name' => 'Mobile Farm',
             'mother_pig_count' => 12,
+            'male_pig_count' => 3,
+            'female_pig_count' => 15,
             'piglet_groups' => [
                 ['count' => 8, 'age_months' => 3],
             ],
@@ -139,9 +141,14 @@ class AuthApiTest extends TestCase
         $this->assertNull($user->email_verified_at);
         $farm = $user->farms()->firstOrFail();
         $this->assertSame(12, $farm->mother_pig_count);
+        $this->assertSame(3, $farm->male_pig_count);
+        $this->assertSame(15, $farm->female_pig_count);
         $this->assertSame([['count' => 8, 'age_months' => 3]], $farm->piglet_groups);
         $this->assertSame(4, $farm->pregnant_pig_count);
-        $this->verifyOtpLogin($registration, $user)->assertOk();
+        $this->verifyOtpLogin($registration, $user)
+            ->assertOk()
+            ->assertJsonPath('farms.0.male_pig_count', 3)
+            ->assertJsonPath('farms.0.female_pig_count', 15);
         $this->assertNotNull($user->fresh()->email_verified_at);
     }
 

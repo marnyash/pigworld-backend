@@ -26,7 +26,7 @@ class StoreHealthRecordRequest extends FormRequest
                 Rule::exists('animals', 'id')->where('farm_id', $farmId),
             ],
             'pig_id' => ['required_without:animal_id', 'nullable', 'string', 'max:50'],
-            'type' => ['required', Rule::in(['vaccination', 'treatment', 'deworming', 'mortality'])],
+            'type' => ['required', Rule::in(['vaccination', 'treatment', 'deworming', 'mortality', 'lifecycle'])],
             'status' => ['required', Rule::in(['healthy', 'recovering', 'critical', 'deceased'])],
             'rfid' => ['nullable', 'string', 'max:100'],
             'symptoms' => ['nullable', 'array'],
